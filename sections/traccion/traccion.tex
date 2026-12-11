@@ -51,7 +51,7 @@ así que la función de los pines se ha deducido del cableado.
 28 & Verde & Serial TX & \\
 29 & Negro & Serial RX & \\
 30 & --- & Analog output & \\
-31 & Azul-blanco & Encoder A & Ver nota \\
+31 & Azul-blanco & Encoder A & Entrada del velocímetro (Sección~\ref{sec:sensores-motor}) \\
 32 & Azul & Encoder B & \\
 33 & Verde & Switch 8 & +24\,V: marcha atrás \\
 34 & --- & CAN term L & \\
@@ -59,20 +59,16 @@ así que la función de los pines se ha deducido del cableado.
 \bottomrule
 \end{longtable}
 
-\paragraph{Pin 31.} Lleva una resistencia de pull-up de 5,2\,k$\Omega$ a los
-12\,V del pin 25, y la masa se sustituye por la señal del encoder A, porque
-la entrada va también a la pantalla Curtis Engage IV como sensor del
-velocímetro.
-
-\paragraph{Pin 14 de la Engage IV.} Parece ir al controlador Curtis y al
-pulsador manual/automático; su función no está clara.
+\paragraph{Pin 14 de la Engage IV.} Parecía ir al controlador Curtis y al
+pulsador manual/automático, pero probablemente ya no se utiliza: se
+desconectó por desuso. \emph{Pendiente de verificar el lunes 14/12/2026.}
 
 \begin{figure}[htbp]
 \centering
 \includegraphics[height=5cm]{sections/traccion/img/trac_28.jpg}\hspace{3mm}
 \includegraphics[height=5cm]{sections/traccion/img/trac_29.jpg}\hspace{3mm}
 \includegraphics[height=5cm]{sections/traccion/img/trac_30.jpg}
-\caption{Pull-up del pin 31 y pantalla Curtis Engage IV (1 rojo, 2 común, 3 amarillo-verde, 5 encoder A, 13 amarillo-verde, 14 blanco amarillento, 19 amarillo-verde).}
+\caption{Cableado del pin 31 y pantalla Curtis Engage IV (1 rojo, 2 común, 3 amarillo-verde, 5 encoder A, 13 amarillo-verde, 14 blanco amarillento, 19 amarillo-verde).}
 \end{figure}
 \FloatBarrier
 
@@ -116,6 +112,7 @@ Motor Letrika (MAHLE) IM7027, de inducción, 3,3\,kW a 48\,V. Ficha:
 \FloatBarrier
 
 \subsection{Sensores del motor}
+\label{sec:sensores-motor}
 
 El motor tiene un encoder de cuadratura en la parte superior, que va al
 Curtis, y las tres fases conectadas al controlador. Además lleva un sensor
