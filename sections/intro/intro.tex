@@ -1,0 +1,74 @@
+\section{Contexto de partida}
+
+El vehículo es el modelo antiguo del RBCar de Robotnik, adquirido hace unos
+años por el AI2 para los proyectos IDEMOV e IDECONA. El grupo de trabajo CO3
+de la UPV ha heredado el coche del proyecto IDECONA AI2.
+
+\foto{sections/intro/img/rbcar_ai2.jpg}{0.7}{RBCar Caddy AI2.}
+
+El cableado y los esquemas eléctricos originales están poco documentados. A
+nivel de software, el coche funcionaba con ROS~1 Indigo sobre Ubuntu~14.04,
+sin parche de tiempo real. El objetivo del proyecto es actualizar el hardware
+y el software necesarios para tener el coche con ROS~2 Jazzy sobre Ubuntu
+24.04 con PREEMPT\_RT.
+
+El punto de partida de software son los repositorios de Robotnik y los
+rescatados de una copia del workspace del coche, de los que se conservó solo
+la rama \texttt{indigo-devel}:
+
+\begin{itemize}
+  \item \url{https://github.com/racarla96/ros1_caddy_ai2_rbcar_sim}
+  \item \url{https://github.com/racarla96/ros1_caddy_ai2_rbcar_common}
+  \item \url{https://github.com/racarla96/ros1_caddy_ai2_robotnik_sensors}
+  \item \url{https://github.com/racarla96/ros1_caddy_ai2_rbcar_robot}
+  (rescatado del coche, el más importante)
+\end{itemize}
+
+\section{Especificaciones físicas}
+
+\foto{sections/intro/img/especificaciones_robotnik.png}{0.95}{Especificaciones del RBCar según Robotnik.}
+
+El peso de 700\,kg del fabricante no coincide con lo medido: el coche pesa
+625\,kg con ruedas (Capítulo~\ref{chap:ensayos}).
+
+\section{Esquema eléctrico general}
+
+\foto{sections/intro/img/esquema_electrico_general.png}{0.45}{Esquema eléctrico general del vehículo.}
+
+La batería de 48\,V alimenta, a través del fusible de 160\,A y el
+interruptor general, el controlador Curtis y la caja trasera, desde la que
+se reparte (filtrada) a la zona delantera. La entrada de carga va
+directamente a la batería.
+
+\paragraph{Pendiente.} Comprobar que, mientras el vehículo se carga, no hay
+tensión aguas abajo del interruptor: durante el ciclo de carga la tensión
+sube por encima de la nominal y el vehículo no debe estar encendido. Si en
+el futuro se cambia la batería por otra tecnología, habrá que tener en cuenta
+su rango de trabajo en torno a 48\,V.
+
+\section{Esquema informático general}
+
+\foto{sections/intro/img/esquema_informatico_general.png}{0.9}{Esquema informático de la primera fase del proyecto.}
+
+\foto{sections/intro/img/arquitectura_bajo_nivel.png}{0.3}{Arquitectura del ordenador de bajo nivel.}
+
+Estos esquemas son de la primera fase del proyecto. La arquitectura actual
+tiene dos ordenadores en la misma red: el LattePanda Alpha (control de bajo
+nivel: dirección, tracción, PLC, SICK LMS291 y SBG IG-500N) y una ZED Box
+Jetson Orin NX (percepción: LiDAR 3D, IMU VN-100, cámaras ZED 2i y GPS
+u-blox).
+
+\section{Cuadro de instrumentos}
+
+\paragraph{Freno de mano.} Es de palanca. Su estado se lee con un
+interruptor: palanca arriba (freno puesto), interruptor cerrado; palanca
+abajo (freno quitado), interruptor abierto. Llega al PLC por la entrada
+\texttt{I14} (\texttt{I\_Handbrake}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.35\textwidth]{sections/intro/img/freno_mano_1.jpg}\hspace{5mm}
+\includegraphics[width=0.38\textwidth]{sections/intro/img/freno_mano_2.jpg}
+\caption{Interruptor del freno de mano.}
+\end{figure}
+\FloatBarrier

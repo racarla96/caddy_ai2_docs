@@ -1,0 +1,189 @@
+\section{Electrónica}
+
+La electrónica de la dirección está en la parte delantera del vehículo,
+dentro de una caja metálica. El actuador es un motor DC con encoder
+incremental, gobernado por un driver AMC DZCANTE-020L080 por CANopen. El
+ángulo real se mide con un encoder absoluto CANopen en el eje de la
+dirección.
+
+\foto{sections/direccion/img/dir_14.jpg}{0.5}{Ubicación de la caja del controlador de dirección.}
+
+\foto{sections/direccion/img/dir_16.png}{0.95}{Esquema de la caja del controlador de dirección.}
+
+Los cables de la caja se agrupan en cuatro grupos:
+
+\begin{enumerate}
+  \item Encoder del motor DC (British Encoder Products 15/T/HV, 1000 PPR).
+  \item Motor DC (Koyo Seiko).
+  \item Alimentación de 48\,V filtrados y 24\,V, y cable RS-232 de
+  configuración del driver (DB9: pin 3 RX verde, pin 2 TX amarillo, pin 5
+  GND marrón).
+  \item Bus CAN, encoder absoluto de la dirección y finales de carrera.
+\end{enumerate}
+
+\foto{sections/direccion/img/dir_15.jpg}{0.5}{Cables de entrada y salida de la caja.}
+
+\subsection{Motor DC y su encoder (grupos 1 y 2)}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[height=6cm]{sections/direccion/img/dir_17.jpg}\hspace{5mm}
+\includegraphics[height=6cm]{sections/direccion/img/dir_18.jpg}
+\caption{Motor DC Koyo Seiko y encoder British Encoder 15/T/HV.}
+\end{figure}
+
+\begin{center}
+\begin{tabular}{@{}ll@{\hspace{1.5cm}}ll@{}}
+\toprule
+\textbf{Color} & \textbf{Señal} & \textbf{Color} & \textbf{Señal} \\
+\midrule
+Negro & 0\,V (GND) & Amarillo & CH $\overline{\mathrm{A}}$ \\
+Blanco & VCC (+5\,V) & Verde & CH $\overline{\mathrm{B}}$ \\
+Marrón & CH A & Azul & CH $\overline{\mathrm{Z}}$ \\
+Rojo & CH B & Malla & Masa de carcasa \\
+Naranja & CH Z & & \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Finales de carrera y encoder absoluto (grupo 4)}
+
+Finales de carrera: derecha en rojo (NA), izquierda en amarillo (NA), común
+a GND (azul y marrón). Limitan el recorrido de la dirección.
+
+El encoder absoluto es un British Encoder SA36H de una vuelta (referencia
+por confirmar: SF 12-V3-P1-C1-A EMK), nodo CANopen \texttt{0x7F}:
+
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Color} & \textbf{Señal} & \textbf{Destino} \\
+\midrule
+Negro & GND & \\
+Blanco & VCC (12 o 24\,V; probablemente 24\,V) & \\
+Amarillo & CAN H & Conector negro trasero del bus CAN \\
+Verde & CAN L & Ídem \\
+Marrón & GND CAN (GNDI) & Ídem \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[height=5cm]{sections/direccion/img/dir_20.jpg}\hspace{5mm}
+\includegraphics[height=5cm]{sections/direccion/img/dir_21.jpg}
+\caption{Encoder absoluto de la dirección.}
+\end{figure}
+
+\foto{sections/direccion/img/dir_26.jpg}{0.6}{Notas originales de Robotnik sobre el encoder EPC/British (nodo \texttt{0x7F}, TPDO1 \texttt{0x1FF} y TPDO2 \texttt{0x2FF} con SYNC).}
+\FloatBarrier
+
+\subsection{Driver AMC DZCANTE-020L080}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[height=4.5cm]{sections/direccion/img/dir_13.png}\hspace{3mm}
+\includegraphics[height=4.5cm]{sections/direccion/img/dir_23.jpg}
+\caption{Driver AMC DZCANTE-020L080 con su placa de bornas.}
+\end{figure}
+
+\begin{longtable}{@{}p{3.2cm}p{10.5cm}@{}}
+\toprule
+\textbf{Borna} & \textbf{Conexión} \\
+\midrule
+\endhead
+MA & Motor DC dirección + (rojo) \\
+MB & --- \\
+MC & Motor DC dirección $-$ (negro) \\
+GND & GND 48\,V filtrados (negro) \\
+HVIN & +48\,V filtrados (rojo) \\
+GND / 5VIN & Salida del convertidor TRACO DC-DC de 5\,V \\
+PAI1$-$, PAI1 & --- \\
+GND & DB9 RS-232 pin 5 GND (marrón) \\
+PDO1--PDO3 & --- \\
+PDI1 & --- \\
+PDI2 & Final de carrera izquierdo (amarillo) \\
+PDI3 & Final de carrera derecho (rojo) \\
+GND & Común de los finales de carrera (azul y marrón) \\
+PDI4, PDI5 (y $-$) & --- \\
+RX & DB9 RS-232 pin 3 RX (verde) \\
+TX & DB9 RS-232 pin 2 TX (amarillo) \\
+GNDI & GND CAN del encoder (marrón) y del cable CAN trasero \\
+CNL & CAN L del encoder (verde) y del cable CAN trasero \\
+CNH & CAN H del encoder (amarillo) y del cable CAN trasero \\
+H-A, H-B, H-C & --- \\
+ENI$-$ / ENI & Encoder motor CH $\overline{\mathrm{Z}}$ (azul) / CH Z (naranja) \\
+ENB$-$ / ENB & Encoder motor CH $\overline{\mathrm{B}}$ (verde) / CH B (rojo) \\
+ENA$-$ / ENA & Encoder motor CH $\overline{\mathrm{A}}$ (amarillo) / CH A (marrón) \\
+GND & Encoder motor GND (negro) \\
+5V-O & Encoder motor VCC 5\,V (blanco) \\
+\bottomrule
+\end{longtable}
+
+El driver necesita además 5\,V de lógica, que da un convertidor TRACO POWER
+TEN 15-2411WI alimentado con los 24\,V de la caja.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[height=5cm]{sections/direccion/img/dir_24.jpg}\hspace{5mm}
+\includegraphics[height=5cm]{sections/direccion/img/dir_25.jpg}
+\caption{Cableado del driver y convertidor DC-DC TRACO.}
+\end{figure}
+\FloatBarrier
+
+\section{Software original en ROS 1}
+
+El paquete \texttt{rbcar\_steering\_controller} de ROS~1 controlaba la
+dirección con una tarjeta PEAK PCAN (\texttt{/dev/pcanpci1}) a
+1\,Mbit/s y un CANopen ligero implementado a mano (NMT, SDO, PDO), sin pila
+externa. Se vigilaba la comunicación con Node Guard (RTR a
+\texttt{0x700+ID}, fallo si no hay respuesta en 2\,s).
+
+\paragraph{Driver (nodo 1).} Modo posición. Objetos usados:
+\texttt{ControlWord 0x6040} (ENABLE\_OP, SHUTDOWN, SWITCH\_ON, QUICK\_STOP,
+DISABLE\_VOLT, RESET), \texttt{Modes of Operation 0x6060},
+\texttt{StatusWord 0x6041}, \texttt{Drive Status 0x2002.1--6}, posición
+\texttt{0x6064}, velocidad \texttt{0x60FF}, corriente \texttt{0x6077} y
+tensión del bus \texttt{0x200F.01}. La consigna de posición en cuentas del
+motor se manda por RPDO21 (\texttt{0x280+ID}, 4 bytes little-endian). La
+inicialización recorre Disable Voltage, Shutdown, Switch On y Enable
+Operation; también admite homing.
+
+\paragraph{Encoder (nodo \texttt{0x7F}).} TPDO1 (\texttt{0x180+ID}) y TPDO2
+(\texttt{0x280+ID}); se usan los 2 bytes bajos como cuentas.
+
+\paragraph{Nodo ROS.} Bucle a 50\,Hz: SYNC (\texttt{0x80}), lectura de hasta
+100 tramas y publicación del estado. Recibía \texttt{command\_angle}
+(Float64) o \texttt{command\_position\_counts} (Int32), y el servicio
+\texttt{set\_motor\_status}. La conversión ángulo--cuentas era lineal
+(\texttt{ángulo = -a$\cdot$counts + b}) con la relación
+\texttt{abs\_to\_motor = motor\_counts\_range / abs\_counts\_range} y
+límites \texttt{extrem\_angle\_left/right}.
+
+\section{Estado actual en ROS 2}
+
+El driver de ROS~2 (\texttt{caddy\_ai2\_ros2\_control\_system\_steering\_driver})
+usa SocketCAN en lugar de PCAN, con la interfaz \texttt{can\_steer\_drv} a
+1\,Mbit/s.
+
+\begin{itemize}
+  \item La posición se lee del encoder absoluto externo (nodo 127) por TPDO2
+  \texttt{0x2FF} en cada SYNC; \texttt{0x1FF} solo llega al arrancar. Si el
+  encoder sigue en PRE-OPERATIONAL, se reenvía NMT START.
+  \item Al activar, se espera a una lectura válida del encoder y se rechazan
+  lecturas fuera de rango.
+  \item Signo del actuador: cuentas positivas del motor giran a la derecha.
+  \item Lectura y escritura a 50\,Hz; límite de consigna
+  \texttt{steering\_command\_limit} de 0,35\,rad.
+  \item Calibración con \texttt{ros2 run ... calibrate\_steering} (centro
+  manual y barridos de tope a tope).
+\end{itemize}
+
+\paragraph{Calibración actual.} Encoder en los topes mecánicos: 2656
+(izquierda) y 3597 (derecha), centro 3133. El motor alcanza 2778/3543. Hay
+124,9 cuentas de motor por cuenta del encoder. El ángulo real de la rueda en
+los topes está \emph{sin medir} (el 0,5747\,rad viene del RBCar original).
+La dirección va en lazo abierto con el encoder del motor, con el offset
+tomado del encoder absoluto al activar; el error al centrar es de unas 15
+cuentas de encoder ($\approx$1°). Queda pendiente cerrar el lazo con el
+encoder absoluto.

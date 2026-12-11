@@ -1,0 +1,82 @@
+\section{Ensayo en vacío de la tracción (26/02/2026)}
+\label{sec:ensayo-vacio}
+
+Se elevó la parte trasera del vehículo con caballetes y se quitaron las
+ruedas para ensayar la tracción en vacío. Se aplicaron escalones positivos a
+la consigna int16 de velocidad del Curtis y se midió la correspondencia
+entre la consigna y las rpm del motor. Con la relación de transmisión 16:1,
+que se verificó en el mismo ensayo, y el radio efectivo de la rueda
+(0,235\,m en \texttt{robot\_params.yaml}) se obtiene la velocidad del eje y
+de la rueda.
+
+\paragraph{Pendiente.} Los resultados (curva consigna--rpm) no están en la
+wiki exportada; hay que añadirlos aquí.
+
+\section{Masa y centro de gravedad (24/03/2026)}
+
+Se pesó el vehículo con básculas, eje delantero y eje trasero por separado,
+para el modelado dinámico y la simulación. Las fórmulas siguen el trabajo
+\emph{Simulation of the dynamic behavior of a self-driven electric vehicle}
+(Federico Frera).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.31\textwidth]{sections/ensayos/img/masa_44.jpg}\hspace{1mm}
+\includegraphics[width=0.31\textwidth]{sections/ensayos/img/masa_45.jpg}\hspace{1mm}
+\includegraphics[width=0.31\textwidth]{sections/ensayos/img/masa_46.jpg}
+\caption{Pesada del eje delantero.}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.24\textwidth]{sections/ensayos/img/masa_47.jpg}\hspace{1mm}
+\includegraphics[width=0.24\textwidth]{sections/ensayos/img/masa_48.jpg}\hspace{1mm}
+\includegraphics[width=0.24\textwidth]{sections/ensayos/img/masa_49.jpg}\hspace{1mm}
+\includegraphics[width=0.24\textwidth]{sections/ensayos/img/masa_50.jpg}
+\caption{Pesada del eje trasero.}
+\end{figure}
+\FloatBarrier
+
+\begin{center}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+& \textbf{Masa} & \textbf{Peso} \\
+\midrule
+Eje delantero ($m_f$) & 205\,kg & $\approx$2011\,N \\
+Eje trasero ($m_r$) & 420\,kg & $\approx$4120\,N \\
+Total ($m$) & 625\,kg & $\approx$6131\,N \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Con la distancia entre ejes $l = 1{,}65$\,m, la posición longitudinal del
+centro de gravedad es:
+\[
+a = l\,\frac{m_r}{m} = 1{,}65 \cdot \frac{420}{625} \approx 1{,}109\ \text{m},
+\qquad
+b = l\,\frac{m_f}{m} = 1{,}65 \cdot \frac{205}{625} \approx 0{,}541\ \text{m},
+\]
+donde $a$ es la distancia del eje delantero al centro de gravedad y $b$ la
+del eje trasero ($a + b = l$). El centro de gravedad está unos 0,29\,m por
+detrás del punto medio entre ejes, por el peso de las baterías.
+
+\textit{Corrección respecto a la wiki:} allí se tomó $205\,\text{kg} \approx
+2100$\,N, lo que daba $b \approx 0{,}565$\,m. Además, los 1,65\,m son la
+distancia entre ejes (\emph{wheelbase}), no el ancho de vía
+(\emph{track width}), que es de 0,91\,m.
+
+Cada rueda pesa 8,7\,kg, así que la masa sin ruedas es
+$625 - 4 \cdot 8{,}7 \approx 590$\,kg, que es la que usa
+\texttt{robot\_params.yaml}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[height=4cm]{sections/ensayos/img/masa_51.jpg}\hspace{2mm}
+\includegraphics[height=4cm]{sections/ensayos/img/masa_52.jpg}\hspace{2mm}
+\includegraphics[height=4cm]{sections/ensayos/img/masa_53.jpg}
+\caption{Rueda y su embalaje (8,7\,kg por rueda).}
+\end{figure}
+\FloatBarrier
+
+\paragraph{Pendiente.} La altura del centro de gravedad requeriría pesar el
+vehículo inclinado; está por decidir si merece la pena.

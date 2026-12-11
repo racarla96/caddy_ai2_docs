@@ -1,0 +1,677 @@
+\section{Introducción}
+
+Este documento recoge la especificación para el PLC Modicon M241 (Modelo TM241CE40T) del Caddy AI2.
+
+\paragraph{Objetivo principal.} Disponer de un firmware robusto en el PLC que gestione de forma segura el vehículo: es el PLC quien gobierna íntegramente las transiciones de la máquina de estados y la lógica de seguridad, con independencia de si hay o no un PC supervisor conectado.
+
+\paragraph{Objetivo secundario.} Ofrecer un canal de comunicación Modbus TCP con un PC externo para la supervisión del estado general del PLC y para la autorización del modo automático, el pc solicita la marcha en automático y el PLC concede la marcha del modo automático y habilita las señales necesarias para ello, siempre y cuando se cumplan las condiciones requeridas.
+
+\paragraph{}Para alcanzar este objetivo, el firmware se estructura en torno a una máquina de estados jerárquica de varios niveles. Cada nivel captura una capa distinta de decisión: el nivel 0 separa el funcionamiento normal del vehículo de su estado seguro ante fallo; el nivel 1 decide el modo de conducción apagado, manual o automático; y el nivel 2 gobierna, dentro de cada modo, el ciclo de entrada controlada, marcha, salida controlada y alarma. Esta descomposición reduce la complejidad de cada nivel por separado —ninguno necesita conocer los detalles internos de los niveles inferiores— y deja explícitas las condiciones de cada transición, en vez de dejarlas implícitas y dispersas dentro de un único bloque de decisión monolítico.
+
+Sobre esta base jerárquica se apoya el resto del diseño: cada entrada y salida física pasa por variables intermedias antes de entrar en la lógica de control, para separar la IOs reales mapeadas de las variables internas desacoplando el código del PLC de la lógica de negocio, las condiciones de cada transición se calculan una sola vez por ciclo de scan en lugar de repetirse en cada rama de decisión, y un mismo esquema de nomenclatura se aplica de forma consistente a estados, transiciones y condiciones. El resultado es un firmware más fácil de verificar y de razonar sobre él: cada estado tiene un propósito y unas salidas claramente definidas, y cada transición depende de condiciones explícitas y documentadas, en vez de lógica acumulada de forma no estructurada.
+
+\subsection{Convención de nomenclatura de la máquina de estados}
+
+\begin{itemize}
+  \item \textbf{Estados}: \texttt{ST<nivel>\_<contexto>\_<nombre>}. El nivel es el nivel de profundidad en la jerarquía de la máquina de estados, el contexto asociado y el nombre de este si es necesario.
+  (p.\,ej.\ \texttt{ST1\_MARCHA\_OFF} dentro de
+  \texttt{ST0\_PLC\_MARCHA}; \texttt{ST2\_MANUAL\_PRE} dentro de
+  \texttt{ST1\_MARCHA\_MANUAL}).
+  \item \textbf{Transiciones}: \texttt{T<nivel>\_<contexto>\_\_<origen>\_\_<destino>}.
+  El contexto es siempre el estado compuesto padre donde ocurre la transición;
+  el doble guion bajo separa campos de forma inequívoca aunque
+  origen/destino contengan guiones simples.
+  \item \textbf{Condiciones}: Se escribe la combinación de variables internas del PLC con
+  \texttt{AND} / \texttt{OR} / \texttt{NOT} (palabras clave de las puertas lógicas empleadas).
+  \item \textbf{Códigos numéricos para el registro Modbus \texttt{MW\_State}}:
+  nivel~0 en unidades, nivel~1 en decenas dentro de \texttt{MARCHA}, nivel~2
+  sumando centenas (Pre~+100, Marcha~+200, Post~+300, Alarma~+400) sobre el
+  código de nivel~1. Ver Tabla~\ref{tab:codigos}.
+\end{itemize}
+
+\clearpage
+\section{Diagrama de estados}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.97\textwidth]{sections/plc/hsm_diagram.png}
+\caption{Máquina de estados jerárquica para el PLC.}
+\label{fig:statechart}
+\end{figure}
+\FloatBarrier
+
+\noindent\textit{Nota: el diagrama es anterior a la versión actual del
+firmware y no recoge todavía las transiciones por freno de mano
+(\texttt{MARCHA}\,$\to$\,\texttt{POST}), la salida directa
+\texttt{POST}\,$\to$\,\texttt{PRE} en Manual, ni el paso
+\texttt{AUTO\_POST}\,$\to$\,\texttt{AUTO\_ALARMA} por pérdida de heartbeat.
+Las tablas de la Sección~\ref{sec:tablas} reflejan el comportamiento real.}
+
+\section{Descripción de los estados}
+\label{sec:estados}
+
+\subsection{Nivel 0 --- PLC}
+
+\begin{description}
+  \item[\texttt{ST0\_PLC\_ERROR}] Estado por defecto y estado seguro del sistema.
+  El PLC arranca aquí y permanece mientras la seta esté pulsada o haya un
+  fallo crítico. \texttt{Q\_Interlock} y \texttt{Q\_Mode} a \texttt{FALSE}.
+  Se mantienen disponibles las luces, el claxon y el hazard, que se fuerza
+  automáticamente en este estado.
+  \item[\texttt{ST0\_PLC\_MARCHA}] Estado compuesto que agrupa el funcionamiento
+  normal del vehículo una vez superado el diagnóstico. Al entrar desde
+  \texttt{ERROR} siempre se empieza en \texttt{ST1\_MARCHA\_OFF}.
+\end{description}
+
+\subsection{Nivel 1 --- Modos\_Marcha (dentro de \texttt{ST0\_PLC\_MARCHA})}
+
+\begin{description}
+  \item[\texttt{ST1\_MARCHA\_OFF}] Llave no puesta, o llave puesta con el
+  selector en AUTO. Al insertar la llave se pasa a \texttt{ST1\_MARCHA\_MANUAL}
+  solo si el selector está en MANUAL y no hay un fallo de freno+acelerador
+  enclavado (\texttt{C\_LLAVE\_IN AND NOT B\_Fallo\_FrenoAccel}). Si el
+  selector está en AUTO, se permanece en \texttt{OFF} con aviso amarillo
+  parpadeante (\texttt{C\_SELECTOR\_AUTO\_WARNING}): el arranque es
+  \emph{siempre} en Manual.
+  \item[\texttt{ST1\_MARCHA\_MANUAL}] Modo de conducción manual. Gestiona
+  internamente el ciclo Pre/Marcha/Post/Alarma (nivel 2).
+  \item[\texttt{ST1\_MARCHA\_AUTO}] Modo de conducción autónoma. Mismo ciclo
+  interno, pero la entrada en \texttt{MARCHA} requiere además el heartbeat
+  del PC vivo, \texttt{Control\_Request} activo y la velocidad leída por
+  Modbus en torno a cero.
+\end{description}
+
+\subsection{Nivel 2 --- Ciclo Pre/Marcha/Post/Alarma}
+
+El patrón de cuatro fases es el mismo en Manual y en Auto. Toda vuelta a
+\texttt{PRE} empieza sin historial. El Interlock se \emph{arma} en un único
+punto, la transición \texttt{PRE}\,$\to$\,\texttt{MARCHA}
+(\texttt{B\_Interlock\_Armado := TRUE}), y se desarma en cuanto se tira del
+freno de mano, aparece un fallo o se abandona \texttt{MARCHA}/\texttt{POST}.
+Soltar el freno de mano \textbf{no} rearma: hay que volver a pasar por
+\texttt{PRE}.
+
+\subsubsection{Ciclo en \texttt{ST1\_MARCHA\_MANUAL}}
+
+\begin{description}
+  \item[\texttt{ST2\_MANUAL\_PRE}] Exige mandos en reposo estable durante
+  500\,ms (\texttt{T\_Interlock\_Reposo}): freno de mano quitado, acelerador
+  sin pisar, sin \texttt{Fwd}/\texttt{Rev} y sin fallo de freno+acelerador.
+  Si el selector pasa a AUTO, salta a \texttt{ST2\_AUTO\_PRE}; si se quita
+  la llave, a \texttt{OFF}.
+  \item[\texttt{ST2\_MANUAL\_MARCHA}] Interlock activo; tracción gobernada por
+  el pedal y los pulsadores de marcha del conductor. Pasa a \texttt{POST} al
+  tirar del freno de mano, al poner el selector en AUTO o al quitar la llave.
+  \texttt{Fwd} y \texttt{Rev} a la vez es fallo y lleva a \texttt{ALARMA}.
+  \item[\texttt{ST2\_MANUAL\_POST}] Transitorio de un ciclo: sin fallo, va a
+  \texttt{OFF} (sin llave), a \texttt{ST2\_AUTO\_PRE} (selector en AUTO) o
+  vuelve a \texttt{PRE}. El Interlock se mantiene mientras no haya freno de
+  mano, para permitir la frenada regenerativa.
+  \item[\texttt{ST2\_MANUAL\_ALARMA}] Fallo local. Se sale con flanco de
+  \texttt{I\_Reset\_Btn}, sin fallo activo y con acelerador y pulsadores de
+  marcha en reposo; o a \texttt{OFF} quitando la llave.
+\end{description}
+
+\subsubsection{Ciclo en \texttt{ST1\_MARCHA\_AUTO}}
+
+\begin{description}
+  \item[\texttt{ST2\_AUTO\_PRE}] Las mismas comprobaciones locales que en
+  Manual, más \texttt{B\_PC\_Alive}, \texttt{Control\_Request} y
+  $|\texttt{MW\_IN\_Velocity}| \le 5$\,mm/s. Es el único punto donde el PC
+  puede influir en una transición.
+  \item[\texttt{ST2\_AUTO\_MARCHA}] Interlock activo y \texttt{Q\_Mode = TRUE}:
+  el Curtis obedece la consigna CAN del PC. Pasa a \texttt{POST} por freno de
+  mano, selector a MANUAL, llave fuera, pérdida de heartbeat o retirada de
+  \texttt{Control\_Request}.
+  \item[\texttt{ST2\_AUTO\_POST}] Espera un tiempo mínimo de 500\,ms
+  (\texttt{T\_Post\_Min}) y velocidad cero confirmada durante 300\,ms
+  (\texttt{T\_Velocidad\_Cero}, que exige heartbeat vivo). Después va a
+  \texttt{OFF}, a \texttt{ST2\_MANUAL\_PRE}, a \texttt{ALARMA} (si salió por
+  pérdida de heartbeat) o vuelve a \texttt{PRE} (si el PC solo retiró
+  \texttt{Control\_Request}). Si el heartbeat se pierde, tras los 500\,ms
+  pasa directamente a \texttt{ALARMA}, porque la velocidad cero ya no
+  podría confirmarse.
+  \item[\texttt{ST2\_AUTO\_ALARMA}] Fallo local o pérdida del PC. Se sale con
+  reset (mismas condiciones que en Manual), poniendo el selector en MANUAL
+  (si no hay fallo de freno+acelerador enclavado) o quitando la llave.
+\end{description}
+
+\clearpage
+\section{Señales y variables empleadas}
+\label{sec:variables}
+
+El programa no opera directamente sobre \texttt{GVL\_IO} ni
+\texttt{GVL\_MODBUS} dentro de la lógica de la máquina de estados: cada
+entrada se copia a una variable local \texttt{IN\_x} al principio del ciclo,
+y cada salida se calcula sobre una variable local \texttt{OUT\_x} que se
+escribe a \texttt{GVL\_IO.Q\_x} al final (fases 1 y 7 de la
+Sección~\ref{sec:main}). El mapeo físico completo está en la
+Sección~\ref{sec:io}.
+
+\subsection{Variables de entrada (\texttt{IN\_x})}
+
+\begin{longtable}{@{}p{4.2cm}@{\hspace{3mm}}p{4.4cm}@{\hspace{3mm}}p{5.5cm}@{}}
+\toprule
+\textbf{Variable local} & \textbf{Origen} & \textbf{Descripción} \\
+\midrule
+\endhead
+\multicolumn{3}{l}{\textit{Entradas físicas (\texttt{GVL\_IO})}} \\
+\texttt{IN\_Light\_Low}        & \texttt{I\_Light\_Low}        & Luces cortas \\
+\texttt{IN\_Light\_High}       & \texttt{I\_Light\_High}       & Luces largas \\
+\texttt{IN\_Horn\_Btn}         & \texttt{I\_Horn\_Btn}         & Claxon (pulsador) \\
+\texttt{IN\_IndicatorL\_Btn}   & \texttt{I\_IndicatorL\_Btn}   & Intermitente izquierda \\
+\texttt{IN\_IndicatorR\_Btn}   & \texttt{I\_IndicatorR\_Btn}   & Intermitente derecha \\
+\texttt{IN\_Manual\_Auto\_Btn} & \texttt{I\_Auto\_Btn}         & Selector AUTO/MANUAL (mantenido) \\
+\texttt{IN\_Light\_Position}   & \texttt{I\_Light\_Position}   & Luz de posición \\
+\texttt{IN\_Lights\_On}        & \texttt{I\_Lights\_On}        & General de luces \\
+\texttt{IN\_Hazard\_Btn}       & \texttt{I\_Hazard\_Btn}       & Hazard \\
+\texttt{IN\_FwdBtn}            & \texttt{I\_FwdBtn}            & Marcha adelante (manual) \\
+\texttt{IN\_RevBtn}            & \texttt{I\_RevBtn}            & Marcha atrás (manual) \\
+\texttt{IN\_Handbrake}         & \texttt{I\_Handbrake}         & Freno de mano \\
+\texttt{IN\_Accel\_Btn}        & \texttt{I\_Accel\_Btn}        & Acelerador pisado \\
+\texttt{IN\_Reset\_Btn}        & \texttt{I\_Reset\_Btn}        & Reset, detección de flanco (\texttt{R\_TRIG}) \\
+\texttt{IN\_EStop}             & \texttt{I\_EStop}             & Seta de emergencia \\
+\texttt{IN\_Key}               & \texttt{I\_Key}               & Llave de contacto \\
+\addlinespace
+\multicolumn{3}{l}{\textit{Registros Modbus del PC (\texttt{GVL\_MODBUS})}} \\
+\texttt{IN\_Control\_Request}  & \texttt{MW\_IN\_Control\_Request} $\neq 0$ & Petición de control automático \\
+\texttt{IN\_Velocity}          & \texttt{MW\_IN\_Velocity}     & Velocidad en mm/s con signo \\
+\texttt{IN\_Req\_LowLight}     & \texttt{MW\_IN\_Req\_LowLight} $\neq 0$ & Luces cortas (solo AUTO) \\
+\texttt{IN\_Req\_HighLight}    & \texttt{MW\_IN\_Req\_HighLight} $\neq 0$ & Luces largas (solo AUTO) \\
+\texttt{IN\_Req\_Position}     & \texttt{MW\_IN\_Req\_Position} $\neq 0$ & Luz de posición (solo AUTO) \\
+\texttt{IN\_Req\_Hazard}       & \texttt{MW\_IN\_Req\_Hazard} $\neq 0$ & Hazard (solo \texttt{AUTO\_MARCHA}) \\
+\texttt{IN\_Req\_BlinkerL}     & \texttt{MW\_IN\_Req\_BlinkerL} $\neq 0$ & Intermitente izq. (solo \texttt{AUTO\_MARCHA}) \\
+\texttt{IN\_Req\_BlinkerR}     & \texttt{MW\_IN\_Req\_BlinkerR} $\neq 0$ & Intermitente der. (solo \texttt{AUTO\_MARCHA}) \\
+\texttt{IN\_Req\_Reverse}      & \texttt{MW\_IN\_Req\_Reverse} $\neq 0$ & Luz de marcha atrás (solo \texttt{AUTO\_MARCHA}) \\
+\bottomrule
+\end{longtable}
+
+Las entradas \texttt{I\_Brake\_Open}/\texttt{Center}/\texttt{Closed} están
+declaradas en \texttt{GVL\_IO} pero no se leen mientras el freno automático
+siga fuera de servicio.
+
+\subsection{Variables de salida (\texttt{OUT\_x})}
+
+\begin{longtable}{@{}p{4.4cm}@{\hspace{3mm}}p{3.6cm}@{\hspace{3mm}}p{6.1cm}@{}}
+\toprule
+\textbf{Variable local} & \textbf{Señal física} & \textbf{Descripción} \\
+\midrule
+\endhead
+\texttt{OUT\_Interlock}        & \texttt{Q\_Interlock}        & Interlock al driver Curtis \\
+\texttt{OUT\_Mode}             & \texttt{Q\_Mode}             & Modo activo (Manual/Auto) \\
+\texttt{OUT\_Brake\_Enable}    & \texttt{Q\_Brake\_Enable}    & Freno automático. Forzada a \texttt{FALSE} \\
+\texttt{OUT\_Brake\_Dir}       & \texttt{Q\_Brake\_Dir}       & Dirección del freno. Forzada a \texttt{FALSE} \\
+\texttt{OUT\_RGB\_R/G/B}       & \texttt{Q\_RGB\_R/G/B}       & LED de estado \\
+\texttt{OUT\_Horn}             & \texttt{Q\_Horn}             & Claxon \\
+\texttt{OUT\_BrakeLight}       & \texttt{Q\_BrakeLight}       & Luz de freno \\
+\texttt{OUT\_ReverseLight}     & \texttt{Q\_ReverseLight}     & Luz de marcha atrás \\
+\texttt{OUT\_RearStaticLight}  & \texttt{Q\_RearStaticLight}  & Luz estática trasera \\
+\texttt{OUT\_HighLight}        & \texttt{Q\_HighLight}        & Luces largas \\
+\texttt{OUT\_LowLight}         & \texttt{Q\_LowLight}         & Luces cortas \\
+\texttt{OUT\_FrontStaticLight} & \texttt{Q\_FrontStaticLight} & Luz estática delantera \\
+\texttt{OUT\_BlinkerR}         & \texttt{Q\_BlinkerR}         & Intermitente derecho \\
+\texttt{OUT\_BlinkerL}         & \texttt{Q\_BlinkerL}         & Intermitente izquierdo \\
+\bottomrule
+\end{longtable}
+
+\section{Comunicación Modbus TCP}
+\label{sec:heartbeat}
+
+\subsection{Estructura del enlace}
+
+\begin{description}
+  \item[Roles] El PLC actúa como \textbf{servidor} Modbus TCP;
+  el PC actúa como \textbf{cliente}, vía \texttt{libmodbus} desde el
+  hardware interface de ros2\_control
+  (\texttt{caddy\_ai2\_ros2\_plc\_schneider\_tm241ce40t}).
+  \item[Puerto] 502.
+  \item[Unit ID] \textbf{255}: el servidor Modbus TCP embebido del M241
+  expone directamente los \texttt{\%MW} y no necesita configuración. No hay
+  que confundirlo con la pantalla ``Modbus TCP Slave Device'' de
+  EcoStruxure, que expone \texttt{\%IW}/\texttt{\%QW}.
+  \item[Direcciones IP] PLC \texttt{10.10.10.2}. LattePanda
+  \texttt{10.10.10.3}; PC de desarrollo \texttt{10.10.10.149}.
+\end{description}
+
+\subsection{Heartbeat}
+
+El enlace se supervisa con \textbf{dos heartbeats independientes}, uno por
+sentido:
+
+\begin{description}
+  \item[PC $\rightarrow$ PLC] El PC escribe un contador incremental
+  (\texttt{MB\_IN\_Heartbeat\_Counter}). El PLC lo vigila con
+  \texttt{FB\_HeartbeatWatchdog}: si no cambia durante 1\,s, declara
+  \texttt{B\_PC\_Alive = FALSE}. Esto impide entrar en
+  \texttt{AUTO\_MARCHA}, quita el Interlock en \texttt{AUTO\_MARCHA} y
+  \texttt{AUTO\_POST} y acaba en \texttt{ST2\_AUTO\_ALARMA}.
+  \item[PLC $\rightarrow$ PC] El PLC incrementa \texttt{MW\_PLC\_Heartbeat}
+  cada ciclo. El PC lo vigila con un umbral de 500\,ms; si se supera, debe
+  considerar el PLC no disponible (por ejemplo, PLC en STOP) y dejar de
+  mandar consignas.
+\end{description}
+
+El PC solo debería escribir \texttt{Control\_Request = 1} si su heartbeat
+está siendo reconocido por el PLC y el heartbeat del PLC sigue vivo.
+
+\subsection{Mapa de registros}
+
+Las direcciones están fijadas en \texttt{GVL\_MODBUS} (\texttt{AT \%MWn}).
+Todos los registros son \texttt{INT}; las variables booleanas se codifican
+como 0/1 porque el M241 no admite \texttt{BOOL} en \texttt{\%MW}.
+
+\begin{longtable}{@{}p{4.8cm}p{1.4cm}p{7.8cm}@{}}
+\toprule
+\textbf{Registro} & \textbf{\%MW} & \textbf{Descripción} \\
+\midrule
+\endhead
+\multicolumn{3}{l}{\textit{PC $\rightarrow$ PLC (el PC escribe)}} \\
+\texttt{MB\_IN\_Heartbeat\_Counter} & 0  & Contador incremental del PC (timeout 1\,s en el PLC) \\
+\texttt{MW\_IN\_Control\_Request}   & 1  & Petición de control automático (0/1) \\
+\texttt{MW\_IN\_Velocity}           & 2  & Velocidad real en mm/s con signo. Mientras no llegue del Curtis, el PC escribe 0 \\
+\texttt{MW\_IN\_Req\_LowLight}      & 3  & Luces cortas (solo AUTO) \\
+\texttt{MW\_IN\_Req\_HighLight}     & 4  & Luces largas (solo AUTO) \\
+\texttt{MW\_IN\_Req\_Position}      & 5  & Luz de posición (solo AUTO) \\
+\texttt{MW\_IN\_Req\_Hazard}        & 6  & Hazard (solo \texttt{AUTO\_MARCHA}; nunca anula el hazard de \texttt{ERROR}) \\
+\texttt{MW\_IN\_Req\_BlinkerL}      & 7  & Intermitente izquierdo (solo \texttt{AUTO\_MARCHA}) \\
+\texttt{MW\_IN\_Req\_BlinkerR}      & 8  & Intermitente derecho (solo \texttt{AUTO\_MARCHA}) \\
+\texttt{MW\_IN\_Req\_Reverse}       & 13 & Luz de marcha atrás (solo \texttt{AUTO\_MARCHA}) \\
+\midrule
+\multicolumn{3}{l}{\textit{PLC $\rightarrow$ PC (el PLC escribe, el PC solo lee)}} \\
+\texttt{MW\_PLC\_Heartbeat}         & 9  & Contador incremental del PLC (umbral 500\,ms en el PC) \\
+\texttt{MW\_PLC\_State}             & 10 & Estado actual (Tabla~\ref{tab:codigos}) \\
+\texttt{MW\_PLC\_Interlock}         & 11 & Estado de \texttt{Q\_Interlock} (0/1) \\
+\texttt{MW\_PLC\_EStop\_Active}     & 12 & 1 si la seta está pulsada \\
+\bottomrule
+\end{longtable}
+
+\clearpage
+\section{Tablas de transiciones y condiciones}
+\label{sec:tablas}
+
+\subsection{Condiciones}
+
+Las condiciones \texttt{C\_*} se calculan una vez por ciclo en la fase 3,
+antes de la máquina de estados.
+
+\begin{longtable}{@{}p{4.4cm}@{\hspace{2mm}}p{10.4cm}@{}}
+\toprule
+\textbf{Condición} & \textbf{Expresión} \\
+\midrule
+\endhead
+\texttt{C\_DIAG\_OK}     & \texttt{IN\_EStop AND NOT B\_Fault\_Diag AND NOT B\_Fault\_Critico} \\
+\texttt{C\_FALLO\_CRIT}  & \texttt{NOT IN\_EStop OR B\_Fault\_Critico} \\
+\texttt{C\_LLAVE\_IN}    & \texttt{IN\_Key AND NOT IN\_Manual\_Auto\_Btn} \\
+\texttt{C\_LLAVE\_OUT}   & \texttt{NOT IN\_Key} \\
+\texttt{C\_SELECTOR\_AUTO\_WARNING} & \texttt{IN\_Key AND IN\_Manual\_Auto\_Btn} \\
+\texttt{C\_SEL\_AUTO} / \texttt{C\_SEL\_MAN} & \texttt{IN\_Manual\_Auto\_Btn} / \texttt{NOT IN\_Manual\_Auto\_Btn} \\
+\texttt{C\_COND\_ENTRADA\_OK\_MAN} & \texttt{NOT B\_Fallo\_FrenoAccel AND T\_Interlock\_Reposo.Q AND NOT IN\_Handbrake AND NOT IN\_Accel\_Btn AND NOT IN\_FwdBtn AND NOT IN\_RevBtn} \\
+\texttt{C\_COND\_ENTRADA\_OK\_AUTO} & \texttt{C\_COND\_ENTRADA\_OK\_MAN AND B\_PC\_Alive AND IN\_Control\_Request AND} $|$\texttt{IN\_Velocity}$| \le$ \texttt{VELOCITY\_ZERO\_THRESHOLD} (5\,mm/s) \\
+\texttt{C\_SOL\_SALIDA\_MAN} & \texttt{IN\_Manual\_Auto\_Btn OR NOT IN\_Key} \\
+\texttt{C\_SOL\_SALIDA\_AUTO} & \texttt{NOT IN\_Manual\_Auto\_Btn OR NOT IN\_Key OR NOT B\_PC\_Alive OR NOT IN\_Control\_Request} \\
+\texttt{C\_POST\_OK} & \texttt{C\_POST\_ACTIVO AND T\_Post\_Min.Q AND T\_Velocidad\_Cero.Q AND (IN\_Key OR IN\_Handbrake)} \\
+\texttt{C\_FALLO} & \texttt{B\_Fallo\_FrenoAccel OR (MANUAL\_MARCHA AND IN\_FwdBtn AND IN\_RevBtn)} \\
+\texttt{C\_RESET} & \texttt{Reset\_Edge.Q} (flanco de \texttt{IN\_Reset\_Btn}) \\
+\bottomrule
+\end{longtable}
+
+\subsection{Temporizadores y fallo de freno+acelerador}
+
+\begin{description}
+  \item[\texttt{T\_Interlock\_Reposo} (500\,ms)] Cuenta mientras se está en
+  \texttt{MANUAL\_PRE} o \texttt{AUTO\_PRE}, con llave, sin seta, sin freno de
+  mano, sin acelerador, sin \texttt{Fwd}/\texttt{Rev} y sin fallo enclavado.
+  Garantiza que los mandos estén en reposo estable antes de armar el
+  Interlock.
+  \item[\texttt{T\_FrenoAccel} (100\,ms)] Freno de mano y acelerador a la vez
+  en Manual o Auto. Filtra rebotes: si se mantiene 100\,ms, enclava
+  \texttt{B\_Fallo\_FrenoAccel}. El fallo solo se borra con flanco de reset
+  y con acelerador y pulsadores de marcha en reposo. La inhibición del
+  Interlock por el freno de mano no espera a este filtro.
+  \item[\texttt{T\_Post\_Min} (500\,ms)] Tiempo mínimo en \texttt{POST} para la
+  frenada regenerativa.
+  \item[\texttt{T\_Velocidad\_Cero} (300\,ms)] Velocidad dentro de
+  $\pm$5\,mm/s de forma continuada, en \texttt{POST} y con heartbeat vivo.
+\end{description}
+
+\subsection{Transiciones}
+
+\begin{longtable}{@{}p{5.6cm}@{\hspace{2mm}}p{9.2cm}@{}}
+\toprule
+\textbf{Transición} & \textbf{Condición (en orden de prioridad dentro de cada estado)} \\
+\midrule
+\endhead
+\multicolumn{2}{l}{\textit{Nivel 0 --- PLC}} \\
+T0\_PLC\_\_ERROR\_\_MARCHA & \texttt{C\_DIAG\_OK} (entra en \texttt{ST1\_MARCHA\_OFF}) \\
+T0\_PLC\_\_MARCHA\_\_ERROR & \texttt{C\_FALLO\_CRIT}, desde cualquier subestado \\
+\addlinespace
+\multicolumn{2}{l}{\textit{Nivel 1 --- Modos\_Marcha}} \\
+T1\_MARCHA\_\_OFF\_\_MANUAL & \texttt{C\_LLAVE\_IN AND NOT B\_Fallo\_FrenoAccel} \\
+T1\_MARCHA\_\_MANUAL\_\_OFF & \texttt{C\_LLAVE\_OUT} desde \texttt{PRE}, \texttt{POST} o \texttt{ALARMA} \\
+T1\_MARCHA\_\_MANUAL\_\_AUTO & \texttt{C\_SEL\_AUTO} desde \texttt{PRE} o \texttt{POST} (entra en \texttt{AUTO\_PRE}) \\
+T1\_MARCHA\_\_AUTO\_\_MANUAL & \texttt{C\_SEL\_MAN} desde \texttt{PRE}; \texttt{C\_POST\_OK AND C\_SEL\_MAN} desde \texttt{POST}; \texttt{C\_SEL\_MAN AND NOT B\_Fallo\_FrenoAccel} desde \texttt{ALARMA} \\
+T1\_MARCHA\_\_AUTO\_\_OFF & \texttt{C\_LLAVE\_OUT} desde \texttt{PRE} o \texttt{ALARMA}; \texttt{C\_POST\_OK AND C\_LLAVE\_OUT} desde \texttt{POST} \\
+\addlinespace
+\multicolumn{2}{l}{\textit{Nivel 2 --- Manual}} \\
+T2\_MANUAL\_\_PRE\_\_ALARMA & \texttt{C\_FALLO} \\
+T2\_MANUAL\_\_PRE\_\_MARCHA & \texttt{C\_COND\_ENTRADA\_OK\_MAN}; arma el Interlock \\
+T2\_MANUAL\_\_MARCHA\_\_ALARMA & \texttt{C\_FALLO} \\
+T2\_MANUAL\_\_MARCHA\_\_POST & \texttt{IN\_Handbrake OR C\_SOL\_SALIDA\_MAN} \\
+T2\_MANUAL\_\_POST\_\_ALARMA & \texttt{C\_FALLO} \\
+T2\_MANUAL\_\_POST\_\_PRE & Llave puesta y selector en MANUAL (siguiente ciclo) \\
+T2\_MANUAL\_\_ALARMA\_\_PRE & \texttt{C\_RESET AND NOT C\_FALLO AND NOT IN\_Accel\_Btn AND NOT IN\_FwdBtn AND NOT IN\_RevBtn} \\
+\addlinespace
+\multicolumn{2}{l}{\textit{Nivel 2 --- Automático}} \\
+T2\_AUTO\_\_PRE\_\_ALARMA & \texttt{C\_FALLO} \\
+T2\_AUTO\_\_PRE\_\_MARCHA & \texttt{C\_COND\_ENTRADA\_OK\_AUTO}; arma el Interlock \\
+T2\_AUTO\_\_MARCHA\_\_ALARMA & \texttt{C\_FALLO} \\
+T2\_AUTO\_\_MARCHA\_\_POST & \texttt{IN\_Handbrake OR C\_SOL\_SALIDA\_AUTO} \\
+T2\_AUTO\_\_POST\_\_ALARMA & \texttt{C\_FALLO}; o \texttt{NOT B\_PC\_Alive AND T\_Post\_Min.Q}; o \texttt{C\_POST\_OK} con selector en AUTO y llave pero sin heartbeat \\
+T2\_AUTO\_\_POST\_\_PRE & \texttt{C\_POST\_OK} con llave, selector en AUTO y heartbeat vivo (el PC retiró \texttt{Control\_Request}) \\
+T2\_AUTO\_\_ALARMA\_\_PRE & Igual que en Manual \\
+\bottomrule
+\end{longtable}
+
+\textbf{Notas.} \texttt{B\_PC\_Alive}, \texttt{IN\_Control\_Request} e
+\texttt{IN\_Velocity} son las únicas entradas con origen en el PC que
+intervienen en transiciones. \texttt{B\_Fault\_Diag} y
+\texttt{B\_Fault\_Critico} siguen a \texttt{FALSE} hasta conectar el
+diagnóstico del Curtis. El freno automático sigue fuera de servicio: sus
+finales de carrera no generan fallo y \texttt{Q2}/\texttt{Q3} están forzadas
+a \texttt{FALSE}.
+
+\begin{table}[h!]
+\centering
+\caption{Códigos numéricos de \texttt{MW\_PLC\_State} (constantes del firmware).}
+\label{tab:codigos}
+\begin{tabular}{@{}llr@{}}
+\toprule
+\textbf{Nivel} & \textbf{Estado} & \textbf{Código} \\
+\midrule
+0 & ST0\_PLC\_ERROR & 0 \\
+0 & ST0\_PLC\_MARCHA (compuesto, no se publica) & 1 \\
+1 & ST1\_MARCHA\_OFF & 10 \\
+1 & ST1\_MARCHA\_MANUAL (compuesto, no se publica) & 20 \\
+1 & ST1\_MARCHA\_AUTO (compuesto, no se publica) & 30 \\
+2 & ST2\_MANUAL\_PRE & 120 \\
+2 & ST2\_MANUAL\_MARCHA & 220 \\
+2 & ST2\_MANUAL\_POST & 320 \\
+2 & ST2\_MANUAL\_ALARMA & 420 \\
+2 & ST2\_AUTO\_PRE & 130 \\
+2 & ST2\_AUTO\_MARCHA & 230 \\
+2 & ST2\_AUTO\_POST & 330 \\
+2 & ST2\_AUTO\_ALARMA & 430 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Al final de la fase 4 el firmware vuelve a calcular \texttt{MW\_State} a
+partir del estado realmente alcanzado, para no publicar con un ciclo de
+retraso. Solo se publican estados hoja (o \texttt{OFF}/\texttt{ERROR}).
+
+\clearpage
+\section{Mapa de entradas y salidas (I/O)}
+\label{sec:io}
+
+El PLC (Modicon TM241CE40T) tiene 24 entradas digitales y 16 salidas
+transistor. El bloque de terminales viene rotulado con el nombre de canal
+(\texttt{I0}\ldots\texttt{I23}, \texttt{Q0}\ldots\texttt{Q15}).
+
+\subsection{Entradas digitales}
+
+\begin{longtable}{@{}p{1.4cm}@{\hspace{3mm}}p{3.4cm}@{\hspace{3mm}}p{1.6cm}@{\hspace{3mm}}p{7.0cm}@{}}
+\toprule
+\textbf{Terminal} & \textbf{Variable} & \textbf{Dir. IEC} & \textbf{Descripción} \\
+\midrule
+\endhead
+I0  & \texttt{I\_Light\_Low}      & \texttt{\%IX0.0} & Luces cortas (interruptor) \\
+I1  & \texttt{I\_Light\_High}     & \texttt{\%IX0.1} & Luces largas (interruptor) \\
+I2  & \texttt{I\_Horn\_Btn}       & \texttt{\%IX0.2} & Claxon (pulsador) \\
+I3--I5 & ---                    & \texttt{\%IX0.3--5} & Libres (antes mandos del limpia, sin función) \\
+I6  & \texttt{I\_IndicatorL\_Btn} & \texttt{\%IX0.6} & Intermitente izquierda \\
+I7  & \texttt{I\_IndicatorR\_Btn} & \texttt{\%IX0.7} & Intermitente derecha \\
+I8  & \texttt{I\_Auto\_Btn}       & \texttt{\%IX1.0} & Selector AUTO (mantenido: ON=Auto, OFF=Manual) \\
+I9  & \texttt{I\_Light\_Position} & \texttt{\%IX1.1} & Luz de posición \\
+I10 & \texttt{I\_Lights\_On}      & \texttt{\%IX1.2} & General de luces (habilita cortas/largas) \\
+I11 & \texttt{I\_Hazard\_Btn}     & \texttt{\%IX1.3} & Hazard. Activo en todos los estados \\
+I12 & \texttt{I\_FwdBtn}          & \texttt{\%IX1.4} & Marcha adelante (manual) \\
+I13 & \texttt{I\_RevBtn}          & \texttt{\%IX1.5} & Marcha atrás (manual) \\
+I14 & \texttt{I\_Handbrake}       & \texttt{\%IX1.6} & Freno de mano (\texttt{TRUE}=puesto) \\
+I15 & \texttt{I\_Brake\_Open}     & \texttt{\%IX1.7} & Fin de carrera freno automático, abierto. \emph{No operativo} \\
+I16 & \texttt{I\_Brake\_Center}   & \texttt{\%IX2.0} & Ídem, centro. \emph{No operativo} \\
+I17 & \texttt{I\_Brake\_Closed}   & \texttt{\%IX2.1} & Ídem, cerrado. \emph{No operativo} \\
+I18 & \texttt{I\_Accel\_Btn}      & \texttt{\%IX2.2} & Acelerador pisado \\
+I19 & ---                         & \texttt{\%IX2.3} & Libre \\
+I20 & ---                         & \texttt{\%IX2.4} & Libre \\
+I21 & \texttt{I\_Reset\_Btn}      & \texttt{\%IX2.5} & Reset. NA, activo a nivel alto, con flanco \\
+I22 & \texttt{I\_EStop}           & \texttt{\%IX2.6} & Seta de emergencia. NC: \texttt{TRUE}=seguro, \texttt{FALSE}=pulsada \\
+I23 & \texttt{I\_Key}             & \texttt{\%IX2.7} & Llave de contacto. Condición de permiso, no de seguridad \\
+\bottomrule
+\end{longtable}
+
+\subsection{Salidas digitales}
+
+\begin{longtable}{@{}p{1.4cm}@{\hspace{3mm}}p{3.6cm}@{\hspace{3mm}}p{1.6cm}@{\hspace{3mm}}p{6.8cm}@{}}
+\toprule
+\textbf{Terminal} & \textbf{Variable} & \textbf{Dir. IEC} & \textbf{Descripción} \\
+\midrule
+\endhead
+Q0  & \texttt{Q\_Interlock}        & \texttt{\%QX0.0} & Interlock al driver Curtis (pin 9, \texttt{Sw\_3}) \\
+Q1  & \texttt{Q\_Mode}             & \texttt{\%QX0.1} & Modo: \texttt{FALSE}=Manual, \texttt{TRUE}=Auto (al Curtis, pin 10, \texttt{Sw\_4}, según la tabla de pines de la Sección~\ref{sec:curtis-pines}) \\
+Q2  & \texttt{Q\_Brake\_Enable}    & \texttt{\%QX0.2} & Habilita el actuador del freno automático. Relé externo. \emph{No operativo} \\
+Q3  & \texttt{Q\_Brake\_Dir}       & \texttt{\%QX0.3} & Dirección del freno: \texttt{FALSE}=abrir, \texttt{TRUE}=cerrar. Relé externo. \emph{No operativo} \\
+Q4  & \texttt{Q\_RGB\_R}           & \texttt{\%QX0.4} & LED de estado, rojo. Relé externo (ánodo común a +12\,V) \\
+Q5  & \texttt{Q\_RGB\_G}           & \texttt{\%QX0.5} & LED de estado, verde. Ídem \\
+Q6  & \texttt{Q\_RGB\_B}           & \texttt{\%QX0.6} & LED de estado, azul. Ídem \\
+Q7  & \texttt{Q\_Horn}             & \texttt{\%QX0.7} & Claxon \\
+Q8  & \texttt{Q\_BrakeLight}       & \texttt{\%QX1.0} & Luz de freno \\
+Q9  & \texttt{Q\_ReverseLight}     & \texttt{\%QX1.1} & Luz de marcha atrás \\
+Q10 & \texttt{Q\_RearStaticLight}  & \texttt{\%QX1.2} & Luz trasera de posición \\
+Q11 & \texttt{Q\_HighLight}        & \texttt{\%QX1.3} & Luces largas \\
+Q12 & \texttt{Q\_LowLight}         & \texttt{\%QX1.4} & Luces cortas \\
+Q13 & \texttt{Q\_FrontStaticLight} & \texttt{\%QX1.5} & Luz delantera de posición \\
+Q14 & \texttt{Q\_BlinkerR}         & \texttt{\%QX1.6} & Intermitente derecho \\
+Q15 & \texttt{Q\_BlinkerL}         & \texttt{\%QX1.7} & Intermitente izquierdo \\
+\bottomrule
+\end{longtable}
+
+\textbf{Nota.} \texttt{Q2}/\texttt{Q3} requieren relé porque el actuador del
+freno excede lo que dan las salidas transistorizadas. \texttt{Q4}--\texttt{Q6}
+lo requieren porque el LED es de ánodo común a +12\,V, distinto de los 24\,V
+de las salidas del TM241. Las luces (\texttt{Q8}--\texttt{Q15}) trabajan a
+13,5\,V a través de su propia etapa.
+
+\subsection{Combinaciones de color del LED de estado}
+
+Al ser tres salidas \texttt{BOOL} (sin PWM), el LED muestra 8 colores, fijos
+o parpadeando:
+
+\begin{center}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Color} & \texttt{Q\_RGB\_R} & \texttt{Q\_RGB\_G} & \texttt{Q\_RGB\_B} \\
+\midrule
+Apagado  & FALSE & FALSE & FALSE \\
+Rojo     & TRUE  & FALSE & FALSE \\
+Verde    & FALSE & TRUE  & FALSE \\
+Azul     & FALSE & FALSE & TRUE  \\
+Amarillo (R+G) & TRUE  & TRUE  & FALSE \\
+Magenta (R+B)  & TRUE  & FALSE & TRUE  \\
+Cian (G+B)     & FALSE & TRUE  & TRUE  \\
+Blanco (R+G+B) & TRUE  & TRUE  & TRUE  \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\clearpage
+
+\section{Acciones por estado}
+\label{sec:acciones}
+
+\subsection{Salidas de seguridad (por estado hoja)}
+
+\begin{longtable}{@{}p{3.4cm}p{5.0cm}p{1.6cm}p{4.2cm}@{}}
+\toprule
+\textbf{Estado} & \textbf{Q\_Interlock} & \textbf{Q\_Mode} & \textbf{Notas} \\
+\midrule
+\endhead
+\texttt{ST0\_PLC\_ERROR}      & FALSE & FALSE & \\
+\texttt{ST1\_MARCHA\_OFF}     & FALSE & FALSE & \\
+\texttt{ST2\_MANUAL\_PRE}     & FALSE & FALSE & Esperando reposo de mandos \\
+\texttt{ST2\_MANUAL\_MARCHA}  & \texttt{B\_Interlock\_Armado AND NOT IN\_Handbrake AND NOT C\_FALLO} & FALSE & \\
+\texttt{ST2\_MANUAL\_POST}    & Igual que \texttt{MARCHA} & FALSE & Permite frenada regenerativa \\
+\texttt{ST2\_MANUAL\_ALARMA}  & FALSE & FALSE & \\
+\texttt{ST2\_AUTO\_PRE}       & FALSE & TRUE  & Esperando PC y reposo \\
+\texttt{ST2\_AUTO\_MARCHA}    & \texttt{B\_Interlock\_Armado AND NOT IN\_Handbrake AND NOT C\_FALLO AND B\_PC\_Alive} & TRUE & \\
+\texttt{ST2\_AUTO\_POST}      & Igual que \texttt{AUTO\_MARCHA} & TRUE & Sin heartbeat no hay Interlock \\
+\texttt{ST2\_AUTO\_ALARMA}    & FALSE & TRUE  & \\
+\bottomrule
+\end{longtable}
+
+\subsection{Confort e iluminación}
+\label{sec:confort}
+
+\begin{description}
+  \item[En \texttt{ST0\_PLC\_ERROR}] Luces y claxon disponibles con los mandos
+  físicos. El hazard se fuerza siempre (\texttt{Hazard\_Btn := ... OR
+  ERROR}). Luz de freno y marcha atrás apagadas.
+  \item[En \texttt{ST1\_MARCHA\_OFF}] Todas las luces y el claxon apagados;
+  intermitentes solo si hay llave (hazard incluido).
+  \item[En Manual] Luces según los interruptores
+  (\texttt{Q\_LowLight = Lights\_On AND Light\_Low AND NOT Light\_High},
+  \texttt{Q\_HighLight = Lights\_On AND Light\_High}, posición con
+  \texttt{Light\_Position OR Lights\_On}).
+  \item[En Auto] Luces según los registros Modbus
+  (\texttt{Req\_LowLight}, \texttt{Req\_HighLight}; posición con
+  \texttt{Req\_Position OR LowLight}). Intermitentes, hazard y marcha atrás
+  por Modbus solo en \texttt{AUTO\_MARCHA}; los pulsadores físicos siguen
+  funcionando.
+  \item[Luz de freno] \texttt{IN\_Handbrake OR} estado \texttt{POST} (Manual o Auto).
+  \item[Luz de marcha atrás] \texttt{MANUAL\_MARCHA AND IN\_RevBtn}, o
+  \texttt{AUTO\_MARCHA AND IN\_Req\_Reverse}.
+  \item[Intermitentes] \texttt{FB\_Indicators}: requieren llave; el hazard
+  enciende los dos lados; parpadeo con \texttt{FB\_Blinker} de 500\,ms por
+  semiperiodo (1\,Hz).
+\end{description}
+
+\subsection{Indicador RGB}
+
+Manual = verde, Auto = azul. \texttt{PRE} parpadea a 1\,Hz, \texttt{MARCHA}
+fijo, \texttt{POST} a 0,5\,Hz y las alarmas a 2\,Hz con el rojo añadido al
+color base.
+
+\begin{longtable}{@{}p{4.0cm}p{3.4cm}p{6.6cm}@{}}
+\toprule
+\textbf{Estado} & \textbf{Color} & \textbf{Significado} \\
+\midrule
+\endhead
+\texttt{ST0\_PLC\_ERROR} & Rojo 2\,Hz & Seta pulsada \\
+\texttt{ST0\_PLC\_ERROR} & Rojo fijo & Fallo crítico/diagnóstico con la seta sin pulsar \\
+\texttt{ST1\_MARCHA\_OFF} & Amarillo 2\,Hz & Selector en AUTO con llave, o fallo freno+acelerador enclavado (requiere reset) \\
+\texttt{ST1\_MARCHA\_OFF} & Apagado & Reposo \\
+\texttt{ST2\_MANUAL\_PRE} & Verde 1\,Hz & Comprobando \\
+\texttt{ST2\_MANUAL\_MARCHA} & Verde fijo & \\
+\texttt{ST2\_MANUAL\_POST} & Verde 0,5\,Hz & Saliendo \\
+\texttt{ST2\_MANUAL\_ALARMA} & Amarillo 2\,Hz & \\
+\texttt{ST2\_AUTO\_PRE} & Azul 1\,Hz & Esperando al PC \\
+\texttt{ST2\_AUTO\_MARCHA} & Azul fijo & \\
+\texttt{ST2\_AUTO\_POST} & Azul 0,5\,Hz & Saliendo \\
+\texttt{ST2\_AUTO\_ALARMA} & Magenta 2\,Hz & \\
+\bottomrule
+\end{longtable}
+
+\clearpage
+\section{Estructura de \texttt{MAIN}}
+\label{sec:main}
+
+El programa \texttt{MAIN} se ejecuta en la tarea MAST y se organiza en siete
+fases. Los bloques auxiliares son \texttt{FB\_Blinker} (generador de
+parpadeo con \texttt{R\_TRIG} en \texttt{Enable}, para forzar el encendido
+solo en el flanco de activación), \texttt{FB\_HeartbeatWatchdog} y
+\texttt{FB\_Indicators}.
+
+\begin{enumerate}
+  \item \textbf{Lectura}: \texttt{IN\_x := GVL\_IO.I\_x} y registros Modbus
+  del PC; flancos \texttt{Reset\_Edge}, \texttt{AutoOn\_Edge},
+  \texttt{AutoOff\_Edge}, llamados siempre.
+  \item \textbf{FB auxiliares}: watchdog del heartbeat (1\,s), parpadeos de
+  2, 1 y 0,5\,Hz, y los temporizadores \texttt{T\_Interlock\_Reposo},
+  \texttt{T\_FrenoAccel}, \texttt{T\_Post\_Min} y \texttt{T\_Velocidad\_Cero}.
+  \item \textbf{Condiciones} \texttt{C\_*} y enclavamiento de
+  \texttt{B\_Fallo\_FrenoAccel}.
+  \item \textbf{Máquina de estados} (\texttt{E\_State0/1/2}), desarme de
+  \texttt{B\_Interlock\_Armado} y recálculo de \texttt{MW\_State}.
+  \item \textbf{Salidas} de seguridad, confort y RGB.
+  \item \textbf{Registros Modbus de salida}: heartbeat del PLC, estado,
+  Interlock y seta.
+  \item \textbf{Escritura} de \texttt{GVL\_IO.Q\_x}.
+\end{enumerate}
+
+Los \texttt{R\_TRIG} y los generadores de parpadeo se llaman siempre en las
+fases 1 y 2, nunca dentro de una rama del \texttt{CASE}, para no perder
+flancos ni desfasar los temporizadores.
+
+\section{Validación}
+\label{sec:validacion}
+
+El script \texttt{plc\_sequence\_test.py} del paquete
+\texttt{caddy\_ai2\_ros2\_plc\_schneider\_tm241ce40t} recorre la máquina de
+estados en banco (coche parado, ruedas en alto, seta a mano). El operador
+hace cada maniobra y el script comprueba el estado y el Interlock. Los
+pasos 1--9 leen el estado por ros2\_control; los 10--13 lo leen directamente
+por Modbus porque el paso 10 mata \texttt{ros2\_control\_node} con
+\texttt{SIGKILL} para simular la pérdida del PC.
+
+\begin{longtable}{@{}p{0.6cm}p{7.6cm}p{5.8cm}@{}}
+\toprule
+\textbf{Paso} & \textbf{Maniobra} & \textbf{Resultado esperado} \\
+\midrule
+\endhead
+1 & Llave fuera, selector en MANUAL, seta sin pulsar & \texttt{OFF}, heartbeat vivo \\
+2 & Selector en AUTO y meter la llave & Sigue en \texttt{OFF} (amarillo) 2\,s \\
+3 & Selector a MANUAL & \texttt{MANUAL\_PRE} \\
+4 & Soltar freno y acelerador, sin Fwd/Rev & \texttt{MANUAL\_MARCHA}, Interlock 1 \\
+5 & Tirar del freno de mano & \texttt{MANUAL\_PRE}, Interlock 0 \\
+6 & Soltar freno, selector en AUTO & \texttt{AUTO\_PRE}, Interlock 0 \\
+7 & El script pide control & \texttt{AUTO\_MARCHA}, Interlock 1 \\
+8 & El script retira el control & Pasa por \texttt{AUTO\_POST} y vuelve a \texttt{AUTO\_PRE} \\
+9 & El script vuelve a pedir control & \texttt{AUTO\_MARCHA}, Interlock 1 \\
+10 & \texttt{SIGKILL} a \texttt{ros2\_control\_node} & Cae el Interlock y llega a \texttt{AUTO\_ALARMA} \\
+11 & Selector a MANUAL & \texttt{MANUAL\_PRE} o \texttt{MANUAL\_MARCHA} \\
+12 & Pulsar la seta & \texttt{ERROR}, seta 1, Interlock 0 \\
+13 & Soltar la seta & \texttt{OFF} o Manual, seta 0 \\
+\bottomrule
+\end{longtable}
+
+El firmware actual pasó los 13 pasos el 11 de diciembre de 2026.
+
+\section{Notas de diseño y puntos abiertos}
+\label{sec:pendientes}
+
+\begin{itemize}
+  \item Sin pseudoestado de historial: toda reentrada en Manual o Auto
+  empieza en \texttt{PRE}.
+  \item El arranque es siempre en Manual: con el selector en AUTO al meter
+  la llave, el PLC se queda en \texttt{OFF}.
+  \item Las condiciones siguen el modelo PETC: se recalculan cada ciclo de
+  scan.
+  \item \textbf{Pendiente}: \texttt{MW\_IN\_Velocity} debe llegar de la
+  velocidad real del Curtis. Mientras tanto el PC escribe 0, así que
+  \texttt{T\_Velocidad\_Cero} se cumple siempre y \texttt{AUTO\_POST} dura
+  en la práctica el mínimo de 500\,ms. Alternativa: tacómetro en una entrada
+  rápida (\texttt{I0}--\texttt{I7}) como HSC en modo \emph{Frequency Meter};
+  ahora mismo \texttt{I3}--\texttt{I5} están libres.
+  \item \textbf{Pendiente}: alcance real de \texttt{B\_Fault\_Diag} y
+  \texttt{B\_Fault\_Critico}, que deberían alimentarse del diagnóstico del
+  Curtis.
+  \item \textbf{Pendiente}: en el hardware interface, hilo Modbus propio,
+  reconexión y detección de PLC congelado (en STOP).
+  \item \textbf{En espera de reparación mecánica}: freno automático
+  (\texttt{I15}--\texttt{I17}, \texttt{Q2}/\texttt{Q3}).
+  \item \textbf{Pendiente de revisar en el coche}: con el PLC en
+  \texttt{AUTO\_MARCHA} el Curtis sigue en modo manual. Hay que comprobar el
+  cableado de \texttt{Q1} hasta la entrada de modo del Curtis.
+  \item El comentario de \texttt{MW\_PLC\_State} en \texttt{GVL\_MODBUS}
+  (``-1..5'') es de la FSM plana antigua; los valores reales son los de la
+  Tabla~\ref{tab:codigos}.
+\end{itemize}

@@ -1,0 +1,95 @@
+\section{Sistema operativo y kernel de tiempo real}
+
+Los equipos x86 del coche usan Ubuntu 24.04 LTS con un kernel Linux
+\textbf{6.12.43-rt12} con PREEMPT\_RT.
+
+\subsection{Instalación desde los paquetes}
+
+Los paquetes \texttt{.deb} (amd64) están en la release
+\texttt{v6.12.43-rt12} de
+\url{https://github.com/racarla96/caddy_ai2_linux_rt_kernel}:
+
+\begin{verbatim}
+sha256sum -c SHA256SUMS
+sudo apt install ./linux-image-6.12.43-rt12_6.12.43-1_amd64.deb \
+                 ./linux-headers-6.12.43-rt12_6.12.43-1_amd64.deb
+sudo reboot
+uname -a    # 6.12.43-rt12 ... PREEMPT_RT
+\end{verbatim}
+
+\texttt{linux-libc-dev} sustituye al del sistema; solo se instala si hace
+falta.
+
+\subsection{Configuración del kernel}
+
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\toprule
+\texttt{CONFIG\_PREEMPT\_RT} & \texttt{y} \\
+\texttt{CONFIG\_HIGH\_RES\_TIMERS} & \texttt{y} \\
+\texttt{CONFIG\_HZ} & 1000 \\
+\texttt{CONFIG\_NO\_HZ\_FULL} & no (\texttt{NO\_HZ\_IDLE}) \\
+Governor por defecto & \texttt{schedutil} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+El governor se pone en \texttt{performance} en tiempo de ejecución
+(\texttt{cpupower frequency-set -g performance}). \texttt{NO\_HZ\_FULL} solo
+aporta si se aíslan núcleos (\texttt{isolcpus=}, \texttt{nohz\_full=}) para
+el hilo de tiempo real de \texttt{controller\_manager}. Antes de recompilar
+conviene medir la latencia con el stack completo en marcha:
+
+\begin{verbatim}
+sudo cyclictest -m -p90 -i1000 -l100000
+\end{verbatim}
+
+\subsection{Compilar el kernel}
+
+Si hay que regenerar el kernel (por ejemplo, con \texttt{NO\_HZ\_FULL}):
+
+\begin{verbatim}
+cp /boot/config-$(uname -r) .config
+yes "" | make oldconfig
+scripts/config --enable CONFIG_NO_HZ_FULL
+scripts/config --enable CONFIG_HZ_1000
+scripts/config --set-val CONFIG_HZ 1000
+make olddefconfig
+make -j$(nproc) bindeb-pkg
+\end{verbatim}
+
+Referencias: \url{https://docs.ros.org/en/jazzy/Tutorials/Miscellaneous/Building-Realtime-rt_preempt-kernel-for-ROS-2.html}
+y \url{https://github.com/2b-t/linux-realtime}. La wiki recoge además una
+alternativa con el kernel Xanmod RT (\texttt{linux-xanmod-rt-x64v3}).
+
+\paragraph{NVIDIA.} No hay soporte oficial de los drivers con PREEMPT\_RT
+(salvo en Jetson). Se pueden instalar con
+\texttt{sudo IGNORE\_PREEMPT\_RT\_PRESENCE=1 bash ./NVIDIA-Linux-x86\_64-*.run}.
+
+\section{ROS 2 Jazzy y ros2\_control}
+
+\begin{itemize}
+  \item ROS 2 Jazzy: \url{https://docs.ros.org/en/jazzy/index.html}
+  \item ros2\_control: \url{https://control.ros.org/jazzy/doc/getting_started/getting_started.html}
+  \item Componentes de hardware: \url{https://control.ros.org/jazzy/doc/ros2_control/hardware_interface/doc/hardware_components_userdoc.html}
+  \item Nodos con ciclo de vida: \url{https://design.ros2.org/articles/node_lifecycle.html}
+\end{itemize}
+
+Para probar las demos de ros2\_control:
+
+\begin{verbatim}
+sudo apt install ros-$ROS_DISTRO-xacro ros-$ROS_DISTRO-rqt* \
+                 ros-$ROS_DISTRO-joint*
+mkdir -p ~/ws_dev/src && cd ~/ws_dev/src
+git clone https://github.com/ros-controls/ros2_control_cmake.git
+git clone https://github.com/ros-controls/ros2_control_demos.git
+cd .. && colcon build
+\end{verbatim}
+
+\section{Herramientas CAN}
+
+\begin{itemize}
+  \item can-utils: \url{https://github.com/linux-can/can-utils}
+  \item SocketCAN por línea de comandos: \url{https://blog.mbedded.ninja/programming/operating-systems/linux/how-to-use-socketcan-with-the-command-line-in-linux/}
+  \item SocketCAN en C++: \url{https://blog.mbedded.ninja/programming/operating-systems/linux/how-to-use-socketcan-with-c-in-linux/}
+\end{itemize}

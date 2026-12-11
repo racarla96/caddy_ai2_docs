@@ -1,0 +1,180 @@
+\section{Introducción}
+
+La tracción la gobierna un controlador Curtis 1234 (variante 1234-5271,
+36--48\,V, 275\,A) que mueve un motor de inducción de 3,3\,kW y 4800\,rpm.
+Funciona en modo manual, con el pedal, o en modo automático, recibiendo la
+consigna por CAN. La transmisión tiene una relación 16:1, verificada en el
+ensayo de la Sección~\ref{sec:ensayo-vacio}.
+
+\foto{sections/traccion/img/trac_27.jpg}{0.55}{Controlador Curtis 1234.}
+
+\section{Controlador Curtis 1234}
+\label{sec:curtis-pines}
+
+\subsection{Conector J1 (35 pines)}
+
+El programa VCL del controlador está hecho a medida y no se dispone de él,
+así que la función de los pines se ha deducido del cableado.
+
+\begin{longtable}{@{}p{0.8cm}p{2.8cm}p{3.4cm}p{6.6cm}@{}}
+\toprule
+\textbf{Pin} & \textbf{Color} & \textbf{Función} & \textbf{Uso en el coche} \\
+\midrule
+\endhead
+1  & Amarillo & KSI & Alimentación de la lógica (llave) \\
+2  & Verde & Prop. driver & \\
+3  & --- & Driver 4 & \\
+4  & Marrón & Driver 3 & \\
+5  & --- & Driver 2 & \\
+6  & Azul & Driver 1 & \\
+7  & Marrón & I/O ground & \\
+8  & Rojo & Switch 2 / Analog 2 & Alimentación del encoder del motor \\
+9  & Amarillo & Switch 3 & \textbf{Interlock}. Debe deshabilitarse y volver a habilitarse al cambiar entre manual y automático \\
+10 & Blanco-amarillento & Switch 4 & \textbf{Modo}: 0\,V manual, 24\,V automático \\
+11 & --- & Switch 5 & \\
+12 & Azul & Switch 6 & \\
+13 & Amarillo & Coil return & Retorno de las bobinas de los drivers \\
+14 & --- & Switch 16 & DNC \\
+15 & Verde & Throttle pot high & Conector negro de 3 pines (centro) \\
+16 & Azul-blanco & Throttle pot wiper & Ídem \\
+17 & --- & Pot2 wiper & \\
+18 & Negro & Pot low & Conector negro de 3 pines \\
+19 & --- & Digital out 6 & \\
+20 & Azul-blanco & Digital out 7 & Función desconocida \\
+21 & --- & CAN term H & \\
+22 & Azul-blanco & Switch 7 & +24\,V: marcha adelante \\
+23 & Amarillo & CAN H & \\
+24 & --- & Switch 1 / Analog 1 & \\
+25 & Amarillo & +12\,V out & Alimentación del sensor Hall del velocímetro \\
+26 & Amarillo & +5\,V out & Alimentación del encoder del motor \\
+27 & --- & Pot2 high & \\
+28 & Verde & Serial TX & \\
+29 & Negro & Serial RX & \\
+30 & --- & Analog output & \\
+31 & Azul-blanco & Encoder A & Ver nota \\
+32 & Azul & Encoder B & \\
+33 & Verde & Switch 8 & +24\,V: marcha atrás \\
+34 & --- & CAN term L & \\
+35 & Verde & CAN L & \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Pin 31.} Lleva una resistencia de pull-up de 5,2\,k$\Omega$ a los
+12\,V del pin 25, y la masa se sustituye por la señal del encoder A, porque
+la entrada va también a la pantalla Curtis Engage IV como sensor del
+velocímetro.
+
+\paragraph{Pin 14 de la Engage IV.} Parece ir al controlador Curtis y al
+pulsador manual/automático; su función no está clara.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[height=5cm]{sections/traccion/img/trac_28.jpg}\hspace{3mm}
+\includegraphics[height=5cm]{sections/traccion/img/trac_29.jpg}\hspace{3mm}
+\includegraphics[height=5cm]{sections/traccion/img/trac_30.jpg}
+\caption{Pull-up del pin 31 y pantalla Curtis Engage IV (1 rojo, 2 común, 3 amarillo-verde, 5 encoder A, 13 amarillo-verde, 14 blanco amarillento, 19 amarillo-verde).}
+\end{figure}
+\FloatBarrier
+
+\subsection{Mensajes CAN}
+
+El bus de tracción va a 125\,kbit/s (interfaz \texttt{can\_trac\_drv}). Los
+nombres vienen del código \texttt{MasterDrive} de ROS~1.
+
+\begin{center}
+\begin{tabular}{@{}llp{8cm}@{}}
+\toprule
+\textbf{Constante} & \textbf{ID} & \textbf{Contenido} \\
+\midrule
+\texttt{PDO1\_MISO\_MtoC} & \texttt{0x1A6} & Master $\to$ PC: corriente, tensión, batería \\
+\texttt{PDO1\_MOSI\_CtoM} & \texttt{0x226} & PC $\to$ Master: consigna del acelerador \\
+\texttt{PDO1\_MOSI\_MtoS} & \texttt{0x227} & Master $\to$ Slave: interlock, fallos y modo \\
+\texttt{PDO2\_MISO\_MtoC} & \texttt{0x2A6} & Master $\to$ PC: velocidad, temperatura \\
+\texttt{PDO1\_MISO\_StoM} & \texttt{0x1A7} & Slave $\to$ Master: estados y fallos del slave \\
+\texttt{PDO2\_MISO\_StoC} & \texttt{0x2A7} & Slave $\to$ PC: temperatura y corriente del slave \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Hay una captura de referencia en
+\texttt{candump-2025-02-13\_124653\_conector\_rojo.log}. \texttt{candump} no
+ve las tramas que envía la propia LattePanda.
+
+\section{Motor}
+
+Motor Letrika (MAHLE) IM7027, de inducción, 3,3\,kW a 48\,V. Ficha:
+\url{https://www.letrika.mahle.com/katalog/letrikaletrika.html?lang=E&tab=0&koda=IM7027}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[height=5cm]{sections/traccion/img/trac_33.png}\hspace{3mm}
+\includegraphics[height=5cm]{sections/traccion/img/trac_32.png}
+\caption{Motor Letrika IM7027 y sus dimensiones.}
+\end{figure}
+
+\foto{sections/traccion/img/trac_31.jpg}{0.35}{Placa de características del motor.}
+\FloatBarrier
+
+\subsection{Sensores del motor}
+
+El motor tiene un encoder de cuadratura en la parte superior, que va al
+Curtis, y las tres fases conectadas al controlador. Además lleva un sensor
+de efecto Hall que hace de tacómetro para el velocímetro.
+
+\foto{sections/traccion/img/trac_35.png}{0.65}{Funcionamiento de los sensores del motor.}
+
+\foto{sections/traccion/img/trac_34.png}{0.75}{Conexión de la alimentación, el encoder y el sensor Hall al Curtis.}
+
+El sensor Hall original estaba quemado y se ha replicado con un Arduino: lee
+el sensor Hall por una entrada analógica y genera por otro pin una señal PWM
+de 0 a 1000--1500\,Hz, que es lo que espera el velocímetro del Curtis. Es
+funcional aunque poco preciso, y solo sirve para mostrar la velocidad en la
+pantalla. El sketch está en \texttt{caddy\_ai2\_extras}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[height=4cm]{sections/traccion/img/trac_37.jpg}\hspace{3mm}
+\includegraphics[height=4cm]{sections/traccion/img/trac_38.jpg}\hspace{3mm}
+\includegraphics[height=4cm]{sections/traccion/img/trac_39.jpg}
+\caption{Interior del motor con el sensor Hall, plano del sensor original y réplica con Arduino.}
+\end{figure}
+\FloatBarrier
+
+\section{Software original en ROS 1}
+
+El paquete \texttt{curtis\_controller}
+(\url{https://github.com/racarla96/ros1_caddy_ai2_rbcar_robot/tree/indigo-devel/curtis_motordrive})
+comunicaba el bus CAN (PCAN) con ROS mediante un objeto \texttt{MasterDrive}
+y una máquina de estados:
+
+\begin{description}
+  \item[INIT] Configura CAN y el drive; pasa a READY.
+  \item[STANDBY] Solo lee el bus, sin enviar acelerador.
+  \item[READY] Lee el bus, comprueba el interlock y envía el acelerador
+  saturado. Ante error de lectura o envío, pasa a FAILURE.
+  \item[FAILURE] Reintenta la inicialización tras \texttt{failure\_recover\_time}.
+  \item[SHUTDOWN] Libera los dispositivos y vuelve a INIT.
+  \item[EMERGENCY] Definido pero sin implementar.
+\end{description}
+
+Se suscribía a \texttt{command\_throttle} o \texttt{command\_twist}
+(según el parámetro \texttt{mode}), publicaba \texttt{state},
+\texttt{master\_drive} y \texttt{slave\_drive}, y ofrecía el servicio
+\texttt{reset}. Un watchdog ponía el acelerador a cero si dejaban de llegar
+comandos, y sin interlock activo la consigna se forzaba a cero.
+
+\section{Estado actual en ROS 2}
+
+El driver \texttt{caddy\_ai2\_ros2\_control\_system\_traction\_driver} es un
+controlador de ros2\_control (\texttt{TractionDriverController}) que recibe
+una referencia de velocidad en m/s y la convierte en la consigna int16 de
+\texttt{0x226}. Usa SocketCAN (\texttt{libsocketcan}, \texttt{can-utils}) con
+adaptadores Ixxat USB-to-CAN V2 compact, y se puede probar con interfaces
+virtuales \texttt{vcan}. Parámetros actuales: \texttt{reference\_timeout\_s}
+0,5 y \texttt{max\_velocity\_mps} 1,0.
+
+\paragraph{Pendiente.} En la prueba del 11/12/2026, con el PLC en
+\texttt{AUTO\_MARCHA}, el Curtis recibe el interlock pero sigue en modo
+manual e ignora la consigna CAN. Según la tabla de pines, \texttt{Q1} del
+PLC debería llegar al pin 10 (\texttt{Switch 4}); hay que revisar ese
+cableado.

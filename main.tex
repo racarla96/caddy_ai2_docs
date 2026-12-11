@@ -1,0 +1,65 @@
+\documentclass[a4paper,11pt]{book}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-noshorthands,es-tabla]{babel}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{amsmath}
+\usepackage{placeins}
+\usepackage{xurl}
+\usepackage{microtype}
+\usepackage{hyperref}
+\setlength{\emergencystretch}{3em}
+
+% \foto{ruta}{ancho relativo}{pie}
+\newcommand{\foto}[3]{%
+  \begin{figure}[htbp]\centering
+  \includegraphics[width=#2\textwidth]{#1}\caption{#3}
+  \end{figure}}
+
+\title{Memoria Caddy AI2}
+\author{Rafael Carbonell Lázaro}
+\date{Diciembre 2026}
+
+\begin{document}
+
+\frontmatter
+\maketitle
+\tableofcontents
+
+\mainmatter
+\chapter{Introducción general}
+\input{sections/intro/intro}
+
+\chapter{Batería}
+\input{sections/bateria/bateria}
+
+\chapter{Sistema de dirección}
+\input{sections/direccion/direccion}
+
+\chapter{Sistema de tracción}
+\input{sections/traccion/traccion}
+
+\chapter{PLC}
+\input{sections/plc/plc_fragment}
+
+\chapter{Sensores}
+\input{sections/sensores/sensores}
+
+\chapter{Sistema operativo y software base}
+\input{sections/sistema/sistema}
+
+\chapter{Ensayos experimentales}
+\label{chap:ensayos}
+\input{sections/ensayos/ensayos}
+
+\appendix
+\chapter{Glosario}
+\input{sections/glosario/glosario}
+
+\end{document}

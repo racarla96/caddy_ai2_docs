@@ -1,0 +1,26 @@
+\section{SBG IG-500N}
+
+El SBG IG-500N es un AHRS con GPS: IMU MEMS, receptor GPS y sensor de
+presión, fusionados con un filtro de Kalman extendido a hasta 100\,Hz.
+Proporciona orientación 3D (Euler, matriz o cuaternión), posición y
+velocidad 3D, datos calibrados de los sensores (aceleración, velocidad
+angular, campo magnético, temperatura), presión y altitud barométrica,
+información GPS y tiempo UTC.
+
+\paragraph{Modelo.} IG-500N-G4A2P1-B: giróscopo de 300\,°/s (G4),
+acelerómetro de $\pm$2\,g (A2), interfaz RS-232 por USB (P1), versión en
+caja sin sincronización (B).
+
+\paragraph{Paquete ROS 2.} \texttt{caddy\_ai2\_ros2\_control\_sensors\_sbg\_ig\_500n}
+(Jazzy), sobre los broadcasters \texttt{imu\_sensor\_broadcaster} y
+\texttt{gps\_sensor\_broadcaster} de ros2\_control. Corre en el LattePanda.
+Es el receptor GNSS principal del coche; en el vehículo real se desactiva
+\texttt{navsat\_generic}. Pendiente: validar en el coche la conversión
+NED$\to$ENU de la IMU.
+
+\paragraph{Referencias.}
+\begin{itemize}
+  \item \url{https://control.ros.org/jazzy/doc/ros2_controllers/imu_sensor_broadcaster/doc/userdoc.html}
+  \item \url{https://control.ros.org/jazzy/doc/ros2_controllers/gps_sensor_broadcaster/doc/userdoc.html}
+  \item \url{https://github.com/ros-controls/ros2_control_demos/blob/jazzy/example_5/doc/userdoc.rst}
+\end{itemize}
