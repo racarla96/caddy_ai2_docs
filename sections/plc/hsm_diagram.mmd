@@ -1,0 +1,37 @@
+stateDiagram-v2
+    direction TB
+    [*] --> ST0_PLC_ERROR
+    ST0_PLC_ERROR --> ST0_PLC_MARCHA : C_DIAG_OK
+    ST0_PLC_MARCHA --> ST0_PLC_ERROR : C_FALLO_CRIT (seta o fallo crítico)
+
+    state ST0_PLC_MARCHA {
+        [*] --> ST1_MARCHA_OFF
+        ST1_MARCHA_OFF --> ST1_MARCHA_MANUAL : C_LLAVE_IN AND NOT B_Fallo_FrenoAccel
+        ST1_MARCHA_MANUAL --> ST1_MARCHA_OFF : C_LLAVE_OUT (PRE, POST, ALARMA)
+        ST1_MARCHA_MANUAL --> ST1_MARCHA_AUTO : C_SEL_AUTO (PRE, POST)
+        ST1_MARCHA_AUTO --> ST1_MARCHA_MANUAL : C_SEL_MAN (PRE, POST con C_POST_OK, ALARMA sin fallo enclavado)
+        ST1_MARCHA_AUTO --> ST1_MARCHA_OFF : C_LLAVE_OUT (PRE, ALARMA, POST con C_POST_OK)
+
+        state ST1_MARCHA_MANUAL {
+            [*] --> ST2_MANUAL_PRE
+            ST2_MANUAL_PRE --> ST2_MANUAL_MARCHA : C_COND_ENTRADA_OK_MAN (reposo 500 ms) / arma Interlock
+            ST2_MANUAL_MARCHA --> ST2_MANUAL_POST : IN_Handbrake OR C_SOL_SALIDA_MAN
+            ST2_MANUAL_POST --> ST2_MANUAL_PRE : llave y selector MANUAL
+            ST2_MANUAL_PRE --> ST2_MANUAL_ALARMA : C_FALLO
+            ST2_MANUAL_MARCHA --> ST2_MANUAL_ALARMA : C_FALLO
+            ST2_MANUAL_POST --> ST2_MANUAL_ALARMA : C_FALLO
+            ST2_MANUAL_ALARMA --> ST2_MANUAL_PRE : C_RESET con mandos en reposo
+        }
+
+        state ST1_MARCHA_AUTO {
+            [*] --> ST2_AUTO_PRE
+            ST2_AUTO_PRE --> ST2_AUTO_MARCHA : C_COND_ENTRADA_OK_AUTO (PC vivo, Control_Request, v≈0) / arma Interlock
+            ST2_AUTO_MARCHA --> ST2_AUTO_POST : IN_Handbrake OR C_SOL_SALIDA_AUTO
+            ST2_AUTO_POST --> ST2_AUTO_PRE : C_POST_OK y PC vivo
+            ST2_AUTO_POST --> ST2_AUTO_ALARMA : NOT B_PC_Alive tras T_Post_Min
+            ST2_AUTO_PRE --> ST2_AUTO_ALARMA : C_FALLO
+            ST2_AUTO_MARCHA --> ST2_AUTO_ALARMA : C_FALLO
+            ST2_AUTO_POST --> ST2_AUTO_ALARMA : C_FALLO
+            ST2_AUTO_ALARMA --> ST2_AUTO_PRE : C_RESET con mandos en reposo
+        }
+    }
