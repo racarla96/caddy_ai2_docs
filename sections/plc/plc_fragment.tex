@@ -34,18 +34,13 @@ Sobre esta base jerárquica se apoya el resto del diseño: cada entrada y salida
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.97\textwidth]{sections/plc/hsm_diagram.png}
+\includegraphics[height=0.85\textheight]{sections/plc/hsm_diagram.png}
 \caption{Máquina de estados jerárquica para el PLC.}
 \label{fig:statechart}
 \end{figure}
 \FloatBarrier
 
-\noindent\textit{Nota: el diagrama es anterior a la versión actual del
-firmware y no recoge todavía las transiciones por freno de mano
-(\texttt{MARCHA}\,$\to$\,\texttt{POST}), la salida directa
-\texttt{POST}\,$\to$\,\texttt{PRE} en Manual, ni el paso
-\texttt{AUTO\_POST}\,$\to$\,\texttt{AUTO\_ALARMA} por pérdida de heartbeat.
-Las tablas de la Sección~\ref{sec:tablas} reflejan el comportamiento real.}
+\noindent\textit{Fuente del diagrama: \texttt{sections/plc/hsm\_diagram.mmd} (Mermaid). Para regenerarlo: \texttt{mmdc -i hsm\_diagram.mmd -o hsm\_diagram.png -s 3 -b white}.}
 
 \section{Descripción de los estados}
 \label{sec:estados}
@@ -336,7 +331,8 @@ antes de la máquina de estados.
 
 \subsection{Transiciones}
 
-\begin{longtable}{@{}p{5.6cm}@{\hspace{2mm}}p{9.2cm}@{}}
+{\small
+\begin{longtable}{@{}p{6.0cm}@{\hspace{2mm}}p{8.6cm}@{}}
 \toprule
 \textbf{Transición} & \textbf{Condición (en orden de prioridad dentro de cada estado)} \\
 \midrule
@@ -371,6 +367,7 @@ T2\_AUTO\_\_POST\_\_PRE & \texttt{C\_POST\_OK} con llave, selector en AUTO y hea
 T2\_AUTO\_\_ALARMA\_\_PRE & Igual que en Manual \\
 \bottomrule
 \end{longtable}
+}
 
 \textbf{Notas.} \texttt{B\_PC\_Alive}, \texttt{IN\_Control\_Request} e
 \texttt{IN\_Velocity} son las únicas entradas con origen en el PC que
